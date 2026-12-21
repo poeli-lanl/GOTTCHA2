@@ -3981,7 +3981,7 @@ def main(argv=None):
     source = parser.add_mutually_exclusive_group()
     source.add_argument('-b', '--bam', help='Coordinate-sorted GOTTCHA2 BAM; generate coverage automatically')
     source.add_argument('-c', '--coverage', help='Existing samtools coverage TSV (skip coverage generation)')
-    parser.add_argument('--reference', help='Signature reference FASTA (plain, gzip, or BGZF); enables haploid variant calling')
+    parser.add_argument('--reference', help='Signature reference FASTA (plain, gzip, or BGZF) used with --call-variants')
     parser.add_argument('-f', '--full',
                        help='Path to the full taxonomy profiling TSV with required columns')
     parser.add_argument('-o', '--output',
@@ -3994,7 +3994,9 @@ def main(argv=None):
     variants = parser.add_mutually_exclusive_group()
     variants.add_argument('--vcf', action='append', nargs='+', default=[],
                        help='Path(s) to bgzip/gzip-compressed .vcf.gz files. May be used more than once. Each VCF must have a matching .tbi index.')
-    variants.add_argument('--no-variants', action='store_true', help='Generate coverage only, skipping VCF discovery and variant calling')
+    variants.add_argument('--call-variants', action='store_true',
+                       help='Call haploid variants from the BAM and signature reference when no VCF is provided '
+                            '(default: coverage only unless a VCF is supplied or discovered)')
     parser.add_argument('--nodes', help='Path to the nodes TSV file')
     parser.add_argument('--edges', help='Path to the edges TSV file')
     parser.add_argument('--min-depth', type=int, default=5,
@@ -4053,13 +4055,13 @@ def main(argv=None):
         inputs = resolve_inputs(
             results=args.result_dir, prefix=args.prefix, bam=args.bam, coverage=args.coverage,
             full=args.full, reference=args.reference, vcfs=_flatten_vcf_args(args.vcf),
-            output=args.output, no_variants=args.no_variants, node_file=args.nodes, edge_file=args.edges,
+            output=args.output, call_variants=args.call_variants, node_file=args.nodes, edge_file=args.edges,
             g2_archive=g2_archive
         )
 
         _validate_vcf_inputs([str(path) for path in inputs.vcfs])
         inputs.output.parent.mkdir(parents=True, exist_ok=True)
-        if not args.no_variants and not inputs.vcfs and inputs.reference is None:
+        if args.call_variants and not inputs.vcfs and inputs.reference is None:
             logging.warning('No reference FASTA or VCF found; generating coverage-only HTML.')
 
         # Determine the temporary working directory for intermediate files.
@@ -4071,7 +4073,7 @@ def main(argv=None):
             tmp = inputs.output.parent
 
         logging.info("Preparing inputs for coverage analysis...")
-        coverage, vcfs, node_file, edge_file = prepare_inputs(inputs, tmp, threads=args.threads, no_variants=args.no_variants)
+        coverage, vcfs, node_file, edge_file = prepare_inputs(inputs, tmp, threads=args.threads, call_variants=args.call_variants)
         logging.info(f"Inputs prepared: coverage={coverage}, vcfs={vcfs}, node_file={node_file}, edge_file={edge_file}")
         temporary_html = Path(tmp) / 'coverage.html'
         _render_report(

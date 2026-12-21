@@ -553,7 +553,7 @@ Commands:
 
     sam2bam       Convert GOTTCHA2 SAM to sorted/indexed BAM
 
-    coverage-browser  Generate a coverage browser HTML from profiling results or a BAM
+    browser       Generate a coverage browser HTML from profiling results or a BAM
 
     download      Download the latest GOTTCHA2 database
 
@@ -570,7 +570,7 @@ Examples:
 
     gottcha2 sam2bam -i prefix.sam -o prefix.bam
 
-    gottcha2 coverage-browser -r results/ -o sample.coverage.html
+    gottcha2 browser -r results/ -o sample.coverage.html
 
 For detailed help on a specific command:
     gottcha2 <command> --help
@@ -588,6 +588,8 @@ def cli(args=None):
         download.main(args[1:])
     elif args[0] == "sam2bam":
         sam_to_bam.main(args[1:])
+    elif args[0] == "browser":
+        coverage_browser.main(args[1:])
     elif args[0] == "coverage-browser":
         coverage_browser.main(args[1:])
     elif args[0] == "version":
