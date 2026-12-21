@@ -535,13 +535,13 @@ ACGT...
 Use `coverage-browser` to generate a standalone HTML report from an existing GOTTCHA2 run:
 
 ```bash
-gottcha2 coverage-browser -r out -o out/sample.coverage.html -t 8
+gottcha2 coverage-browser -r out -o out/sample.coverage.html --call-variants -t 8
 ```
 
-`-r/--results` finds the sample's `<prefix>.gottcha_<level>.bam` and matching `<prefix>.full.tsv` in the result directory. It also looks for `<prefix>.sylph_extracted.fa.bgz`, `.fa.gz`, or `.fa` for variant calling, or an existing `<prefix>.gottcha_<level>.vcf.gz` with a `.tbi` index. If multiple samples are present, select one with `-p/--prefix`:
+`-r/--results` finds the sample's `<prefix>.gottcha_<level>.bam` and matching `<prefix>.full.tsv` in the result directory. It also uses an existing `<prefix>.gottcha_<level>.vcf.gz` with a `.tbi` index if present; otherwise, with `--call-variants`, it looks for `<prefix>.sig_extracted.fa.bgz`, `.fna.bgz`, or `.fna.gz` for variant calling. If multiple samples are present, select one with `-p/--prefix`:
 
 ```bash
-gottcha2 coverage-browser -r out -p sample -t 8
+gottcha2 coverage-browser -r out -p sample --call-variants -t 8
 ```
 
 The default output is `out/sample.coverage.html`. If multiple BAMs share that prefix, use `--bam` to select the database level explicitly. Discovery only searches the supplied directory; files stored elsewhere can be supplied directly.
@@ -552,6 +552,7 @@ You can also specify all input files and the output location:
 gottcha2 coverage-browser \
   -b sample.gottcha_species.bam \
   --reference reference.fa \
+  --call-variants \
   -f sample.full.tsv \
   -o sample.coverage.html \
   --min-depth 5 \
@@ -571,7 +572,7 @@ Separate `samtools`, `bgzip`, and `bcftools` executables are not needed by this 
 
 The **Genome Signature Information** section displays the selected genome's full profiling results: profiled reads, relative abundance, SNI score and confidence interval, signature coverage and depth, alignment and consensus identity, read evidence, and abundance estimates. It also shows the row's qualification status and any filtering or reassignment notes. These values come from the full report and can differ from the alignment-based summary above the plot. Missing optional columns are omitted from the detailed groups; unavailable values display as an em dash, while measured zeros remain visible.
 
-If neither a reference nor a VCF is available, the command generates coverage-only HTML. Use `--no-variants` to request this explicitly. To supply existing variants instead of calling them, use `--vcf variants.vcf.gz`; each supplied VCF needs a `.tbi` index. `--min-depth` filters displayed variants by `INFO/DP` (default: 5), independently of the quality thresholds used during calling.
+By default, when no VCF is supplied with `--vcf` or found in the result directory, the command generates coverage-only HTML. Add `--call-variants` to call variants from the BAM and signature reference (`--reference`, or one discovered in the result directory or extracted from the database given with `-d`); without an available reference, it falls back to coverage-only HTML. To supply existing variants instead of calling them, use `--vcf variants.vcf.gz`; each supplied VCF needs a `.tbi` index. `--min-depth` filters displayed variants by `INFO/DP` (default: 5), independently of the quality thresholds used during calling.
 
 The existing coverage-table workflow remains available, including through the standalone script:
 

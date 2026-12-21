@@ -105,8 +105,6 @@ jobs:
           rm -rf output/SRR12689945_1_1k.tsv
           gottcha2 profile -d gottcha2_database_test/gottcha_db.species.fna -i SRR12689945_1_1k.fastq.gz -o output
           grep 'Orthoebolavirus zairense' output/SRR12689945_1_1k.tsv
-          gottcha2 profile -d gottcha2_database_test/gottcha_db.species.fna.mmi -i SRR12689945_1_1k.fastq.gz -o output
-          grep 'Orthoebolavirus zairense' output/SRR12689945_1_1k.tsv
           gottcha2 profile -d gottcha2_database_test -i SRR12689945_1_1k.fastq.gz -o output
           grep 'Orthoebolavirus zairense' output/SRR12689945_1_1k.tsv
           gottcha2 fast-profile -d gottcha2_database_test/gottcha_db.species.fna.syldb -i SRR12689945_1_1k.fastq.gz -o output
@@ -114,14 +112,14 @@ jobs:
           gottcha2 fast-profile -d gottcha2_database_test -i SRR12689945_1_1k.fastq.gz -o output
           grep 'Orthoebolavirus zairense' output/SRR12689945_1_1k.tsv
 
-      - name: Run testing dataset - fast-profile tests
+      - name: Run testing dataset - standard-profile tests
         working-directory: test
         run: |
           set -euxo pipefail
-          gottcha2 fast-profile -d gottcha2_database_test/gottcha_db.species.fna -i SRR12689945_1_1k.fastq.gz -o output
+          gottcha2 profile --standard -d gottcha2_database_test/gottcha_db.species.fna -i SRR12689945_1_1k.fastq.gz -o output
           grep 'Orthoebolavirus zairense' output/SRR12689945_1_1k.tsv
 
-          gottcha2 fast-profile -d gottcha2_database_test/gottcha_db.species.fna -i SRR2016557_extract.fasta.gz -o output -np -er 0.05
+          gottcha2 profile --standard -d gottcha2_database_test/gottcha_db.species.fna -i SRR2016557_extract.fasta.gz -o output -np -er 0.05
           grep 'Orthoebolavirus zairense' output/SRR2016557_extract.tsv
 
       - name: Test extract functionality - Simple extraction
@@ -155,6 +153,30 @@ jobs:
           grep -c '>' test_ext3.extract.fasta | grep $count_tsv
           gottcha2 extract -b SRR12689945_1_1k.gottcha_species.bam -e 3052462 -p test_ext4
           grep -c '>' test_ext4.extract.fasta | grep $count_tsv
+
+      - name: Test coverage browser
+        working-directory: test
+        run: |
+          set -euxo pipefail
+          gottcha2 profile -d gottcha2_database_test/gottcha_db.species.fna -i SRR12689945_1_1k.fastq.gz -o cb_output
+          # Default: no VCF available, so coverage-only HTML without variant calling
+          mkdir -p cb_tmp_default
+          gottcha2 browser -r cb_output -p SRR12689945_1_1k --temp cb_tmp_default -o cb_output/default.coverage.html
+          test -s cb_output/default.coverage.html
+          if compgen -G 'cb_tmp_default/*.vcf.gz' > /dev/null; then echo 'Unexpected VCF generated without --call-variants'; exit 1; fi
+          # --call-variants: call haploid variants from the BAM and signature reference
+          mkdir -p cb_tmp_call
+          gottcha2 browser -r cb_output -p SRR12689945_1_1k -d gottcha2_database_test/gottcha_db.species.fna \
+            --call-variants --temp cb_tmp_call -t 2 -o cb_output/called.coverage.html
+          test -s cb_output/called.coverage.html
+          test -s cb_tmp_call/SRR12689945_1_1k.gottcha_species.vcf.gz
+          test -s cb_tmp_call/SRR12689945_1_1k.gottcha_species.vcf.gz.tbi
+          # Supplied VCF is embedded without variant calling
+          gottcha2 browser -b cb_output/SRR12689945_1_1k.gottcha_species.bam -f cb_output/SRR12689945_1_1k.full.tsv \
+            --vcf cb_tmp_call/SRR12689945_1_1k.gottcha_species.vcf.gz -o cb_output/vcf.coverage.html
+          test -s cb_output/vcf.coverage.html
+          # The removed --no-variants option must be rejected
+          if gottcha2 browser -r cb_output -p SRR12689945_1_1k --no-variants; then echo '--no-variants should be rejected'; exit 1; fi
 
       - name: Run unittests
         run: |
