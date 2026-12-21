@@ -1442,7 +1442,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             </div>
             <div class="header-meta">
                 <span class="chip"><i class="pi pi-database"></i><strong>{{ genomeOptions.length.toLocaleString() }}</strong> genomes</span>
-                <span class="chip"><i class="pi pi-file"></i><strong>{{ vcfFiles.length.toLocaleString() }}</strong> VCF sources</span>
+                <span class="chip" v-if="vcfFiles.length"><i class="pi pi-file"></i><strong>{{ vcfFiles.length.toLocaleString() }}</strong> VCF sources</span>
                 <button type="button" class="theme-toggle" @click="toggleTheme" :aria-pressed="isDark" :title="isDark ? 'Switch to light mode' : 'Switch to dark mode'">
                     <i class="pi" :class="isDark ? 'pi-sun' : 'pi-moon'"></i>{{ isDark ? 'Light' : 'Dark' }}
                 </button>
@@ -1555,7 +1555,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             </div>
         </section>
 
-        <section class="panel" id="variant-card">
+        <section class="panel" id="variant-card" v-if="vcfFiles.length">
             <div class="panel-header">
                 <h2 class="panel-title">VCF Variants</h2>
                 <span id="variant-count-badge" class="variant-badge">0 variants</span>
