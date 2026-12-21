@@ -17,7 +17,7 @@ GOTTCHA2 is a gene-independent, signature-based metagenomic taxonomic profiler f
 - [Quick start](#quick-start)
 - [Command overview](#command-overview)
 - [Profiling](#profiling)
-- [Fast profile mode](#fast-profile-mode)
+- [Prefiltering and standard modes](#prefiltering-and-standard-modes)
 - [Read extraction](#read-extraction)
 - [Coverage browser](#coverage-browser)
 - [Output files](#output-files)
@@ -31,8 +31,10 @@ GOTTCHA2 is a gene-independent, signature-based metagenomic taxonomic profiler f
 
 ## What's new
 
-The current development version is v2.5.0. It includes several workflow changes that are worth knowing before you start:
+The current development version is v2.5.5. It includes several workflow changes that are worth knowing before you start:
 
+- **Prefiltering is now the default**: `gottcha2 profile` runs the `sylph` prefilter and maps reads to a reduced reference. The `fast-profile` subcommand and `--fast` flag were removed; use `profile --standard` to map against the full `.mmi` index. The prefilter thresholds are now `--prefilter-min-kmer` (default: 5) and `--prefilter-min-ani` (default: 75, lowered from 80 to improve sensitivity).
+- **Coverage browser command renamed**: use `gottcha2 browser`; `gottcha2 browser` remains as an alias. Variant calling is now opt-in with `--call-variants`, replacing `--no-variants`.
 - **Direct Oxford Nanopore profiling**: `-np/--nanopore` maps intact ONT reads by default. The earlier 150 bp chunk workflow remains available with `--ont-chunk`.
 - **Shared mapping controls**: `--secondary yes|no`, `--max-secondary`, `--secondary-ratio`, and `--m2-options` apply to short reads and both ONT workflows. Secondary candidates are disabled by default.
 - **Updated identity and coverage reporting**: `SNI_SCORE` uses consensus differences, sequencing error, and covered signature space. Species with both species-level and strain-level signatures combine their evidence before SNI estimation. Reports distinguish `ALN_IDENTITY`, `CONSENSUS_SEQ_IDENTITY`, `SIG_COV`, and `SIG_COV_RAW`.
@@ -53,8 +55,7 @@ conda install -c bioconda gottcha2
 Install the external tools first, then install the Python package:
 
 ```bash
-# required for profile
-# add sylph as well if you plan to use fast-profile
+# install minimap2, samtools, and sylph first
 git clone https://github.com/poeli/GOTTCHA2
 cd GOTTCHA2
 python -m pip install .
@@ -68,7 +69,6 @@ Confirm the installation:
 ```bash
 gottcha2 version
 gottcha2 profile --help
-gottcha2 fast-profile --help
 ```
 
 For containerized usage, see [DOCKER.md](../DOCKER.md).
@@ -87,7 +87,7 @@ Runtime dependencies:
 - `requests`
 - `tqdm`
 - `biom-format` if you use `--format biom`
-- `sylph` if you use `fast-profile`
+- `sylph` for the default prefiltering mode (checked on every `profile` run)
 
 A Conda environment file is provided as `environment.yml`.
 
@@ -103,22 +103,22 @@ The database bundles can be downloaded using `gottcha2 download`. The default do
 https://ref-db.edgebioinformatics.org/gottcha2/RefSeq-GTDB-multi-domain+/gottcha_db_fast.tar
 ```
 
-This is the 32 GB prebuilt GOTTCHA2 database for the `gottcha2 fast-profile` mode. If you prefer, you can also download the database bundles manually from the same host. For the standard profiling mode, the 198 GB prebuilt database [`gottcha_db_standard.tar`](https://ref-db.edgebioinformatics.org/gottcha2/RefSeq-GTDB-multi-domain%2B/gottcha_db_standard.tar), is also available for download.
+This is the 32 GB prebuilt GOTTCHA2 database for the default `gottcha2 profile` prefiltering mode. If you prefer, you can also download the database bundles manually from the same host. For the standard profiling mode (`gottcha2 profile --standard`), the 198 GB prebuilt database [`gottcha_db_standard.tar`](https://ref-db.edgebioinformatics.org/gottcha2/RefSeq-GTDB-multi-domain%2B/gottcha_db_standard.tar), is also available for download.
 
 ### Database bundle contents
 
 A standard profiling database should include these files with the same prefix:
 
-- `gottcha_db.<level>.fna.mmi` for `profile`
+- `gottcha_db.<level>.fna.mmi` for `profile --standard`
 - `gottcha_db.<level>.fna.tax.tsv` taxonomy mapping
 - `gottcha_db.<level>.fna.stats` signature and genome statistics
 
-Fast mode uses the shared `.tax.tsv` and `.stats` files above together with:
+The default prefiltering mode uses the shared `.tax.tsv` and `.stats` files above together with:
 
 - `gottcha_db.<level>.fna.syldb` `sylph` database for prefiltering
 - `gottcha_db.<level>.fna.zip` archived signature sequences used to build the reduced reference
 
-The `.mmi` index is required by `profile` but is not used by `fast-profile`.
+The `.mmi` index is required by `profile --standard` but is not used by the default prefiltering mode.
 
 Pass either the shared database prefix or the database directory to `-d/--database`. GOTTCHA2 locates the required sidecar files from that path. For example:
 
@@ -134,7 +134,7 @@ or
 
 ### Download helper
 
-Use the built-in downloader to fetch and verify a database tarball, then extract it into a new `database/` directory. Fast mode is the default download:
+Use the built-in downloader to fetch and verify a database tarball, then extract it into a new `database/` directory. The prefiltering (`fast`) database is the default download:
 
 ```bash
 gottcha2 download
@@ -162,8 +162,8 @@ These examples use the most common workflows. Replace the example paths and file
 
 ### Example conventions
 
-- `gottcha2 profile` maps reads to the selected signature database and produces taxonomic reports.
-- `gottcha2 fast-profile` first narrows the reference set, then runs the profiling workflow on the reduced reference.
+- `gottcha2 profile` first narrows the reference set with `sylph`, then maps reads to the reduced signature reference and produces taxonomic reports.
+- `gottcha2 profile --standard` skips prefiltering and maps reads to the full `.mmi` signature index.
 - `gottcha2 extract` pulls reads assigned to selected taxa from an existing GOTTCHA2 BAM file.
 - `-d/--database` points to either a database prefix, such as `/path/to/db/gottcha_db.species.fna`, or to a directory that contains the matching database files.
 - `-i/--input` supplies one or more read files. Use two files for paired-end Illumina reads and one file for single-end or Nanopore reads.
@@ -266,20 +266,20 @@ What the non-default options mean:
 
 The BAM must be coordinate-sorted and indexed. Keep the database path consistent with the database used for the original mapping.
 
-### 5) Run the faster prefiltering workflow
+### 5) Run the standard workflow
 
-Use `fast-profile` when you want to reduce runtime and memory usage while producing results comparable to the standard `profile` workflow. It does this by preselecting likely reference sequences before read mapping.
+The examples above use the default prefiltering workflow, which requires the `.syldb` and `.zip` files plus the shared `.tax.tsv` and `.stats` files. Add `--standard` to skip prefiltering and map reads against the full signature index instead:
 
 ```bash
-gottcha2 fast-profile \
+gottcha2 profile --standard \
   -d /path/to/db/gottcha_db.species.fna \
   -i sample.fastq.gz \
   -t 8 \
   -o out \
-  -p sample.fast
+  -p sample.standard
 ```
 
-This command requires the fast-mode `.syldb` and `.zip` files plus the shared `.tax.tsv` and `.stats` files. It does not use the standard `.mmi` index. The outputs have the same general structure as `profile`, but mapping is performed against a reduced reference set selected by `sylph`.
+This command requires the standard `.mmi` index plus the shared `.tax.tsv` and `.stats` files. The outputs have the same general structure as the default mode.
 
 ### 6) Extract reads for a taxon from an existing BAM
 
@@ -295,7 +295,7 @@ gottcha2 extract \
 
 Key options:
 
-- `-b` points to the GOTTCHA2 BAM created by `profile` or `fast-profile`.
+- `-b` points to the GOTTCHA2 BAM created by `profile`.
 - `-e` selects the taxon or taxa to extract. You can use taxids, names, or `@file` syntax.
 - `-o` and `-p` control where the extracted FASTA or FASTQ output is written.
 
@@ -324,12 +324,11 @@ gottcha2 <command> [options]
 
 | Command | Use it when you need to... | Typical starting point |
 | ------- | -------------------------- | ---------------------- |
-| `profile` | Map reads or reuse a BAM and generate taxonomic profiles. | `gottcha2 profile -d DB -i reads.fastq.gz -o out` |
-| `fast-profile` | Prefilter the database with `sylph`, then run profiling on a reduced reference set. | `gottcha2 fast-profile -d DB -i reads.fastq.gz -o out` |
+| `profile` | Prefilter the database with `sylph`, map reads (or reuse a BAM), and generate taxonomic profiles. Add `--standard` to map against the full index. | `gottcha2 profile -d DB -i reads.fastq.gz -o out` |
 | `extract` | Extract reads assigned to one or more taxa from an existing BAM. | `gottcha2 extract -b sample.bam -e 562` |
 | `sam2bam` | Convert legacy GOTTCHA2 SAM output into sorted, indexed BAM. | `gottcha2 sam2bam -i sample.sam -o sample.bam` |
-| `coverage-browser` | Generate an interactive coverage and variant browser from profiling results. | `gottcha2 coverage-browser -r out -o sample.coverage.html` |
-| `download` | Download the default database bundle, when supported by your build. | `gottcha2 download` |
+| `browser` | Generate an interactive coverage and variant browser from profiling results (alias: `coverage-browser`). | `gottcha2 browser -r out -o sample.coverage.html` |
+| `download` | Download the default (prefiltering) or standard database bundle. | `gottcha2 download` |
 | `version` | Print the installed GOTTCHA2 version. | `gottcha2 version` |
 
 Use `--help` after any command to see command-specific options, defaults, and examples:
@@ -353,7 +352,7 @@ At the species rank, evidence from species-level and strain-level signatures is 
 
 ### Oxford Nanopore mode
 
-Use `-np/--nanopore` for a single ONT FASTA or FASTQ file. In v2.5.0 development, this selects direct mode by default. Direct mode maps each intact read to the signature database using `lr:hq` and the thresholds below.
+Use `-np/--nanopore` for a single ONT FASTA or FASTQ file. This selects direct mode by default. Direct mode maps each intact read to the signature database using `lr:hq` and the thresholds below.
 
 The current profiling workflow does not run the earlier per-read species-support resolver. Mapping postprocessing selects the best primary alignment per read or mate before BAM conversion.
 
@@ -368,7 +367,7 @@ The earlier chunk workflow remains available with `-np --ont-chunk`. It splits r
 | `--matchLength` | `100` bp | `100` bp |
 | `--errorRate` | `0.01` | `0.03` |
 | `--secondary` | `no` | `no` |
-| Automatic `--m2-options` | `-n1 -m25 -s120 --no-long-join` | `-s120` |
+| Automatic `--m2-options` | `-n2 -m25 -s120 --no-long-join` (`-n1` with `--standard`) | `-s120` |
 
 The lower direct-mode match fraction is intentional: a short signature alignment can cover only a small fraction of an intact long read. An alignment passes this threshold when the aligned span covers the required fraction of either the read or the signature fragment.
 
@@ -396,7 +395,7 @@ gottcha2 profile \
   -o out
 ```
 
-`--ont-chunk` itself is only valid together with `-np/--nanopore`. For direct ONT mapping in `fast-profile`, the automatic options use `-n2` instead of `-n1` because mapping uses the extracted reference.
+`--ont-chunk` itself is only valid together with `-np/--nanopore`. For direct ONT mapping in the default prefiltering mode, the automatic options use `-n2` because mapping uses the extracted reference; `--standard` uses `-n1` so prebuilt `.mmi` indexes can seed short signatures.
 
 ### Experimental reciprocal groups
 
@@ -434,18 +433,25 @@ If auto-detection is not possible, set it explicitly with `-l/--dbLevel`.
 
 ---
 
-## Fast profile mode
+## Prefiltering and standard modes
 
-`fast-profile` is a convenience wrapper for `profile --fast`. It adds a `sylph` prefiltering step before read mapping:
+By default, `profile` adds a `sylph` prefiltering step before read mapping:
 
 1. Query the `.syldb` database against the input sample.
 2. Collect the subset of candidate signatures.
 3. Extract those signatures from the `.zip` archive.
 4. Map reads only against that reduced reference.
 
-This mode is useful when you need faster execution with a smaller memory footprint. It still produces the standard GOTTCHA2 outputs, including the BAM and summary reports.
+This mode gives faster execution with a smaller memory footprint and produces the standard GOTTCHA2 outputs, including the BAM and summary reports. It also writes the prefilter results (`*.sylph_query.tsv`, `*.sylph_queried_signatures.txt`) and the extracted reference (`*.sig_extracted.fa.bgz`).
 
-Nanopore selection works the same way in fast mode: `fast-profile -np` maps intact ONT reads by default, while `fast-profile -np --ont-chunk` uses the chunk workflow. Direct fast mode uses `-n2 -m25 -s120 --no-long-join` by default for the reduced reference extracted by the prefilter.
+Prefilter sensitivity is controlled by:
+
+- `--prefilter-min-kmer <INT>`: minimum number of matching k-mers for a signature to pass the prefilter. Default: `5`.
+- `--prefilter-min-ani <INT>`: minimum `sylph` ANI for a signature to pass the prefilter. Default: `75`.
+
+Use `--standard` to skip prefiltering and map reads against the full `.mmi` index. This requires the standard database bundle.
+
+Nanopore selection works the same way in both modes: `profile -np` maps intact ONT reads by default, while `profile -np --ont-chunk` uses the chunk workflow. Direct ONT mapping uses `-n2 -m25 -s120 --no-long-join` by default for the reduced reference extracted by the prefilter, and `-n1 -m25 -s120 --no-long-join` with `--standard`.
 
 ---
 
@@ -532,16 +538,16 @@ ACGT...
 
 ## Coverage browser
 
-Use `coverage-browser` to generate a standalone HTML report from an existing GOTTCHA2 run:
+Use `browser` (alias: `coverage-browser`) to generate a standalone HTML report from an existing GOTTCHA2 run:
 
 ```bash
-gottcha2 coverage-browser -r out -o out/sample.coverage.html --call-variants -t 8
+gottcha2 browser -r out -o out/sample.coverage.html --call-variants -t 8
 ```
 
 `-r/--results` finds the sample's `<prefix>.gottcha_<level>.bam` and matching `<prefix>.full.tsv` in the result directory. It also uses an existing `<prefix>.gottcha_<level>.vcf.gz` with a `.tbi` index if present; otherwise, with `--call-variants`, it looks for `<prefix>.sig_extracted.fa.bgz`, `.fna.bgz`, or `.fna.gz` for variant calling. If multiple samples are present, select one with `-p/--prefix`:
 
 ```bash
-gottcha2 coverage-browser -r out -p sample --call-variants -t 8
+gottcha2 browser -r out -p sample --call-variants -t 8
 ```
 
 The default output is `out/sample.coverage.html`. If multiple BAMs share that prefix, use `--bam` to select the database level explicitly. Discovery only searches the supplied directory; files stored elsewhere can be supplied directly.
@@ -549,7 +555,7 @@ The default output is `out/sample.coverage.html`. If multiple BAMs share that pr
 You can also specify all input files and the output location:
 
 ```bash
-gottcha2 coverage-browser \
+gottcha2 browser \
   -b sample.gottcha_species.bam \
   --reference reference.fa \
   --call-variants \
@@ -577,14 +583,14 @@ By default, when no VCF is supplied with `--vcf` or found in the result director
 The existing coverage-table workflow remains available, including through the standalone script:
 
 ```bash
-gottcha2 coverage-browser \
+gottcha2 browser \
   -c sample.gottcha_species.coverage.tsv \
   -f sample.full.tsv \
   --vcf sample.gottcha_species.vcf.gz \
   -o sample.coverage.html
 ```
 
-Run `gottcha2 coverage-browser --help` for all options.
+Run `gottcha2 browser --help` for all options.
 
 ---
 
@@ -602,6 +608,7 @@ Typical outputs:
 - `*.extract.fasta` or `*.extract.fastq` - extracted reads when `--extract` or `extract` is used
 - `*.gottcha_<level>.bam` and `*.bai` - sorted BAM and index for reuse
 - `*.gottcha_<level>.log` - run log including thresholds and processing steps
+- `*.sylph_query.tsv`, `*.sylph_queried_signatures.txt`, and `*.sig_extracted.fa.bgz` - prefilter results and reduced reference (default mode only; omitted with `--standard`)
 
 ---
 
@@ -718,7 +725,7 @@ gottcha2 sam2bam -i sample.sam -o sample.bam -t 8
 
 ### Database sidecar files are required
 
-For `profile`, keep the database sidecar files next to the database prefix. At minimum, GOTTCHA2 expects:
+Keep the database sidecar files next to the database prefix. For `profile --standard`, GOTTCHA2 expects at minimum:
 
 ```text
 <db>.mmi
@@ -726,7 +733,7 @@ For `profile`, keep the database sidecar files next to the database prefix. At m
 <db>.stats
 ```
 
-For `fast-profile`, it expects:
+For the default prefiltering mode, it expects:
 
 ```text
 <db>.syldb
@@ -750,7 +757,7 @@ GOTTCHA2 checks for:
 - Python 3.9+
 - `minimap2` 2.27 or newer
 - `samtools`
-- `sylph` when `fast-profile` is used
+- `sylph`
 
 If one of these tools is missing from `PATH`, the run stops before mapping begins. Install the missing tool or activate the environment that contains it, then rerun the command.
 
@@ -762,9 +769,9 @@ If the summary report is empty, check the full report and the log before rerunni
 - `*.gottcha_<level>.log` records the thresholds and database files used.
 - Lowering `-Mc`, `-Mr`, `-mi`, or `-mf` can increase sensitivity, but may also increase false positives.
 
-### Fast profile cannot find `.syldb` or `.zip`
+### Profile cannot find `.syldb` or `.zip`
 
-`fast-profile` requires `.syldb`, `.zip`, `.tax.tsv`, and `.stats` files with a shared prefix. It does not require the standard `.mmi` index. If the fast-mode files are missing, either download a fast-mode-compatible database bundle or use `profile` with the standard `.mmi` database.
+The default prefiltering mode requires `.syldb`, `.zip`, `.tax.tsv`, and `.stats` files with a shared prefix. It does not require the standard `.mmi` index. If these files are missing, either download the default database bundle with `gottcha2 download` or rerun with `profile --standard` and the standard `.mmi` database.
 
 ### Identity and SNI changed from older releases
 

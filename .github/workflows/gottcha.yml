@@ -58,6 +58,7 @@ jobs:
           # Verify CLI
           gottcha2 profile --help
           gottcha2 version
+          gottcha2 browser --help
           gottcha2 coverage-browser --help
 
       - name: Prepare testing dataset
@@ -103,13 +104,13 @@ jobs:
         run: |
           set -euxo pipefail
           rm -rf output/SRR12689945_1_1k.tsv
-          gottcha2 profile -d gottcha2_database_test/gottcha_db.species.fna -i SRR12689945_1_1k.fastq.gz -o output
+          gottcha2 profile --standard -d gottcha2_database_test/gottcha_db.species.fna -i SRR12689945_1_1k.fastq.gz -o output
+          grep 'Orthoebolavirus zairense' output/SRR12689945_1_1k.tsv
+          gottcha2 profile --standard -d gottcha2_database_test -i SRR12689945_1_1k.fastq.gz -o output
+          grep 'Orthoebolavirus zairense' output/SRR12689945_1_1k.tsv
+          gottcha2 profile -d gottcha2_database_test/gottcha_db.species.fna.syldb -i SRR12689945_1_1k.fastq.gz -o output
           grep 'Orthoebolavirus zairense' output/SRR12689945_1_1k.tsv
           gottcha2 profile -d gottcha2_database_test -i SRR12689945_1_1k.fastq.gz -o output
-          grep 'Orthoebolavirus zairense' output/SRR12689945_1_1k.tsv
-          gottcha2 fast-profile -d gottcha2_database_test/gottcha_db.species.fna.syldb -i SRR12689945_1_1k.fastq.gz -o output
-          grep 'Orthoebolavirus zairense' output/SRR12689945_1_1k.tsv
-          gottcha2 fast-profile -d gottcha2_database_test -i SRR12689945_1_1k.fastq.gz -o output
           grep 'Orthoebolavirus zairense' output/SRR12689945_1_1k.tsv
 
       - name: Run testing dataset - standard-profile tests

@@ -30,6 +30,11 @@ class TestGottcha2Cli(unittest.TestCase):
                 gottcha2.cli()
         browser_main.assert_called_once_with(["-r", "results", "-o", "sample.html"])
 
+    def test_cli_dispatches_browser(self):
+        with mock.patch.object(gottcha2.coverage_browser, "main") as browser_main:
+            gottcha2.cli(["browser", "-r", "results", "-o", "sample.html"])
+        browser_main.assert_called_once_with(["-r", "results", "-o", "sample.html"])
+
     def test_cli_dispatches_profile(self):
         with mock.patch.object(gottcha2.profile, "main") as profile_main:
             with mock.patch.object(sys, "argv", ["gottcha2", "profile", "-i", str(self.reads), "-d", str(self.database)]):
@@ -41,18 +46,37 @@ class TestGottcha2Cli(unittest.TestCase):
         self.assertEqual(args.database, str(self.database))
         self.assertEqual(args.dbLevel, "species")
         self.assertEqual(args.matchIdentity, 0.95)
-        self.assertFalse(args.fast)
+        self.assertFalse(args.standard)
         self.assertFalse(args.extractOnly)
+        self.assertEqual(args.prefilter_min_kmer, 5)
+        self.assertEqual(args.prefilter_min_ani, 75)
 
-    def test_cli_dispatches_fast_profile(self):
+    def test_cli_profile_defaults_to_prefilter_without_mmi(self):
         Path(str(self.database) + ".mmi").unlink()
         with mock.patch.object(gottcha2.profile, "main") as profile_main:
-            gottcha2.cli(["fast-profile", "-i", str(self.reads), "-d", str(self.database), "-np"])
+            gottcha2.cli(["profile", "-i", str(self.reads), "-d", str(self.database), "-np"])
         profile_main.assert_called_once()
         args = profile_main.call_args.args[0]
-        self.assertTrue(args.fast)
+        self.assertFalse(args.standard)
         self.assertFalse(args.extractOnly)
         self.assertEqual(args.m2_options, "-n2 -m25 -s120 --no-long-join")
+
+    def test_removed_fast_profile_command_is_rejected(self):
+        with mock.patch.object(gottcha2.profile, "main") as profile_main:
+            with mock.patch.object(sys, "stdout", io.StringIO()), self.assertRaises(SystemExit) as error:
+                gottcha2.cli(["fast-profile", "-i", str(self.reads), "-d", str(self.database)])
+        self.assertEqual(error.exception.code, 1)
+        profile_main.assert_not_called()
+
+    def test_standard_mode_requires_mmi(self):
+        Path(str(self.database) + ".mmi").unlink()
+        stderr = io.StringIO()
+        with mock.patch.object(gottcha2.profile, "main") as profile_main:
+            with redirect_stderr(stderr), self.assertRaises(SystemExit) as error:
+                gottcha2.cli(["profile", "--standard", "-i", str(self.reads), "-d", str(self.database)])
+        self.assertEqual(error.exception.code, 2)
+        self.assertIn(".mmi not found", stderr.getvalue())
+        profile_main.assert_not_called()
 
     def test_cli_dispatches_extract_without_profiling(self):
         with mock.patch.object(gottcha2.profile, "main") as profile_main:
@@ -73,7 +97,7 @@ class TestGottcha2Cli(unittest.TestCase):
         profile_main.assert_not_called()
 
     def test_profile_command_help_and_version_do_not_run_workflow(self):
-        for command in ("profile", "fast-profile", "extract"):
+        for command in ("profile", "extract"):
             for option in ("--help", "--version"):
                 with self.subTest(command=command, option=option):
                     output = io.StringIO()
@@ -124,7 +148,7 @@ class TestProfileArguments(unittest.TestCase):
             open(db_prefix + ".stats", "w").close()
             open(read_path, "w").close()
 
-            args = gottcha2.parse_args("test", ["profile", "-i", read_path, "-d", db_prefix])
+            args = gottcha2.parse_args("test", ["profile", "--standard", "-i", read_path, "-d", db_prefix])
 
             self.assertEqual(args.dbLevel, "species")
             self.assertEqual(args.matchIdentity, 0.95)
@@ -154,7 +178,7 @@ class TestProfileArguments(unittest.TestCase):
                 with self.subTest(secondary=secondary):
                     args = gottcha2.parse_args(
                         "test",
-                        ["profile", "-i", read_path, "-d", db_prefix,
+                        ["profile", "--standard", "-i", read_path, "-d", db_prefix,
                          "--secondary", secondary],
                     )
 
@@ -186,7 +210,7 @@ class TestProfileArguments(unittest.TestCase):
             open(db_prefix + ".stats", "w").close()
             open(read_path, "w").close()
 
-            args = gottcha2.parse_args("test", ["profile", "-i", read_path, "-d", db_prefix, "-np"])
+            args = gottcha2.parse_args("test", ["profile", "--standard", "-i", read_path, "-d", db_prefix, "-np"])
 
             self.assertTrue(args.nanopore)
             self.assertFalse(args.ont_chunk)
@@ -211,7 +235,7 @@ class TestProfileArguments(unittest.TestCase):
 
             args = gottcha2.parse_args(
                 "test",
-                ["profile", "-i", read_path, "-d", db_prefix, "-np", "--ont-chunk"],
+                ["profile", "--standard", "-i", read_path, "-d", db_prefix, "-np", "--ont-chunk"],
             )
 
             self.assertTrue(args.nanopore)
@@ -223,11 +247,11 @@ class TestProfileArguments(unittest.TestCase):
             self.assertEqual(args.presetx, "sr")
             self.assertEqual(args.m2_options, "-s120")
 
-    def test_fast_nanopore_uses_reduced_reference_defaults_without_mmi(self):
+    def test_default_nanopore_uses_reduced_reference_defaults_without_mmi(self):
         Path(str(self.database) + ".mmi").unlink()
-        args = self.parse("--fast", "-np")
+        args = self.parse("-np")
 
-        self.assertTrue(args.fast)
+        self.assertFalse(args.standard)
         self.assertEqual(args.presetx, "lr:hq")
         self.assertEqual(args.m2_options, "-n2 -m25 -s120 --no-long-join")
         self.assertEqual(args.matchFraction, 0)
@@ -315,7 +339,7 @@ class TestProfileArguments(unittest.TestCase):
             with redirect_stderr(stderr), self.assertRaises(SystemExit):
                 gottcha2.parse_args(
                     "test",
-                    ["profile", "-i", read_path, "-d", db_prefix, "--ont-chunk"],
+                    ["profile", "--standard", "-i", read_path, "-d", db_prefix, "--ont-chunk"],
                 )
 
             self.assertIn("--ont-chunk requires --nanopore", stderr.getvalue())
@@ -331,7 +355,7 @@ class TestProfileArguments(unittest.TestCase):
 
             args = gottcha2.parse_args(
                 "test",
-                ["profile", "-i", read_path, "-d", db_prefix, "-ef", "-nc"],
+                ["profile", "--standard", "-i", read_path, "-d", db_prefix, "-ef", "-nc"],
             )
             self.assertEqual(args.extract, "all:20:fasta")
             self.assertEqual(args.sniScore, "0,0,0")
