@@ -241,8 +241,7 @@ def main(argvs):
 
     dependency_check("minimap2")
     dependency_check("samtools")
-    if argvs.fast:
-        dependency_check("sylph")
+    dependency_check("sylph")
 
     #prepare output object
     argvs.relAbu = argvs.relAbu.upper()
@@ -301,17 +300,20 @@ def main(argvs):
     print_message(f" - Output directory   : {argvs.outdir}",      argvs.silent, begin_t, logfile)
     print_message(f" - Output prefix      : {argvs.prefix}",      argvs.silent, begin_t, logfile)
     print_message(f" - Threads            : {argvs.threads}",     argvs.silent, begin_t, logfile)
-    print_message(f" - Fast mode          : {argvs.fast}",        argvs.silent, begin_t, logfile)
+    print_message(f" - Standard mode      : {argvs.standard}",    argvs.silent, begin_t, logfile)
     if argvs.input:
-        print_message(f" - Input Reads        : {argvs.input}",     argvs.silent, begin_t, logfile)
+        print_message(f" - Input Reads        : {argvs.input}",       argvs.silent, begin_t, logfile)
     if argvs.bam:
         print_message(f" - Input BAM File     : {bamfile}",           argvs.silent, begin_t, logfile)
     if argvs.nanopore:
-        print_message(f" - Nanopore Mode      : Enabled",              argvs.silent, begin_t, logfile)
+        print_message(f" - Nanopore Mode      : Enabled",             argvs.silent, begin_t, logfile)
+    if not argvs.standard:
+        print_message(f" - Prefilter min k-mer: {argvs.prefilter_min_kmer}", argvs.silent, begin_t, logfile)
+        print_message(f" - Prefilter min ANI  : {argvs.prefilter_min_ani}",  argvs.silent, begin_t, logfile)
     if argvs.errorRate:
-        print_message(f" - Read Error Rate    : {argvs.errorRate}", argvs.silent, begin_t, logfile)
+        print_message(f" - Read Error Rate    : {argvs.errorRate}",   argvs.silent, begin_t, logfile)
     if argvs.sigList:
-        print_message(f" - Sig-of-Int List    : {argvs.sigList}", argvs.silent, begin_t, logfile)
+        print_message(f" - Sig-of-Int List    : {argvs.sigList}",     argvs.silent, begin_t, logfile)
     if argvs.sigList:
         print_message(f" - Sig-of-Int Action  : {argvs.sigListAction}", argvs.silent, begin_t, logfile)
     if argvs.minCov > 0:
@@ -370,9 +372,9 @@ def main(argvs):
     #     ↓
     # [Nanopore Preprocessing] (optional)
     #     ↓
-    # [Run fast query] (sylph; optionall; if fast mode is on)
+    # [Run prefilter query] (sylph; optionall; if standard mode is off)
     #     ↓
-    # [Extract queried signatures] (optionall; if fast mode is on)
+    # [Extract queried signatures] (optionall; if standard mode is off)
     #     ↓
     # Read Mapping (minimap2)
     #     ↓
@@ -395,9 +397,9 @@ def main(argvs):
     # [Extract Reads] (optional)
 
     if argvs.input:
-        # if fast mode is on, run Sylph query to prefilter the reference genomes and create a smaller reference for read mapping; 
+        # if standard mode is off, run Sylph query to prefilter the reference genomes and create a smaller reference for read mapping; 
         # otherwise, use the full database index for read mapping
-        minimap2_index = "" if argvs.fast else f"{argvs.database}.mmi"
+        minimap2_index = "" if not argvs.standard else f"{argvs.database}.mmi"
         
         # The original input reads for Sylph sketch and query; Not the split reads for minimap2 mapping if nanopore option is on
         sylph_input = argvs.input
@@ -412,7 +414,7 @@ def main(argvs):
                 argvs.input = ont_utils.preprocess_nanopore_reads(argvs.input, argvs.outdir, argvs.prefix, argvs.silent)
                 split_read_flag = True
 
-        if argvs.fast:
+        if not argvs.standard:
             print_message("Prefiltering reference genomes...", argvs.silent, begin_t, logfile)
             sylph_db = f"{argvs.database}.syldb"
             g2_archive = f"{argvs.database}.zip"
@@ -421,8 +423,8 @@ def main(argvs):
             extracted_reference = Path(argvs.outdir) / f"{argvs.prefix}.sig_extracted.fa.bgz"
             
             # extract subsample (cXXX) rate from sylph_db string, default set to 100
-            fast_min_kmer = argvs.fast_min_kmer
-            fast_min_ani = argvs.fast_min_ani
+            prefilter_min_kmer = argvs.prefilter_min_kmer
+            prefilter_min_ani = argvs.prefilter_min_ani
             sylph_subsampling_rate = 100
             sylph_kmer = 31
             
@@ -433,7 +435,7 @@ def main(argvs):
 
             # Run Sylph sketch if the input file is in FASTA format
             if Path(sylph_input[0]).name.endswith(('.fa', '.fasta', '.fa.gz', '.fna', '.fna.gz', '.fasta.gz')):
-                print_message("Generating sketchs for FASTA input reads...", argvs.silent, begin_t, logfile)
+                print_message("Generating sketches for FASTA input reads...", argvs.silent, begin_t, logfile)
                 try:
                     sylph_result = prefilter.run_sylph_sketch(
                         read_file=sylph_input[0],
@@ -462,8 +464,8 @@ def main(argvs):
                     threads=argvs.threads,
                     subsampling_rate=sylph_subsampling_rate,
                     kmer_size=sylph_kmer,
-                    minimum_kmer=fast_min_kmer,
-                    minimum_ani=fast_min_ani,
+                    minimum_kmer=prefilter_min_kmer,
+                    minimum_ani=prefilter_min_ani,
                     read_seq_id=float(100-argvs.errorRate*100)
                 )
             except (FileNotFoundError, subprocess.CalledProcessError) as e:

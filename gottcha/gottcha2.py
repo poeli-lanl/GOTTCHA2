@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-__version__   = "2.5.4"
+__version__   = "2.5.5"
 __author__    = "Po-E (Paul) Li, B-GEN, Bioscience Division, Los Alamos National Laboratory"
 
 import argparse as ap
@@ -88,6 +88,11 @@ def parse_args(ver, args):
     )
 
     platform_group = p.add_argument_group('Sequencing and mapping')
+    platform_group.add_argument(
+        '--standard',
+        action='store_true',
+        help='Enable standard-profile mode.',
+    )
     platform_group.add_argument(
         '-np', '--nanopore',
         action='store_true',
@@ -300,23 +305,18 @@ def parse_args(ver, args):
 
     fast_group = p.add_argument_group('Fast profile')
     fast_group.add_argument(
-        '--fast',
-        action='store_true',
-        help='Enable fast-profile mode.',
-    )
-    fast_group.add_argument(
-        '--fast-min-kmer',
+        '--prefilter-min-kmer',
         metavar='INT',
         type=int,
         default=5,
-        help='Minimum k-mer size for fast-profile prefiltering. [default: 5]',
+        help='Minimum k-mer size for sylph prefiltering. [default: 5]',
     )
     fast_group.add_argument(
-        '--fast-min-ani',
+        '--prefilter-min-ani',
         metavar='INT',
         type=int,
         default=75,
-        help='Minimum ANI for fast-profile prefiltering. [default: 75]',
+        help='Minimum ANI for sylph prefiltering. [default: 75]',
     )
     
     logging_group = p.add_argument_group('Logging')
@@ -342,7 +342,7 @@ def parse_args(ver, args):
         action='store_true',
         help='Print version number and exit.',
     )
-    p.set_defaults(fast=(command == 'fast-profile'), extractOnly=(command == 'extract'))
+    p.set_defaults(extractOnly=(command == 'extract'))
     args_parsed = p.parse_args(parser_args)
 
     """
@@ -367,7 +367,7 @@ def parse_args(ver, args):
     # Auto-detect database path and prefix, and check the existence of input files and database index
     if args_parsed.database:
         #assign default path for database name
-        db_extfn = "syldb" if args_parsed.fast else "mmi"
+        db_extfn = "mmi" if args_parsed.standard else "syldb"
 
         # find the database index file if a directory is provided, and set the database prefix accordingly;
         if Path(args_parsed.database).is_dir():
@@ -388,7 +388,7 @@ def parse_args(ver, args):
             if not Path(f'{args_parsed.database}.{db_extfn}').is_file():
                 p.error(f'Database index {args_parsed.database}.{db_extfn} not found.')
 
-        if args_parsed.fast:
+        if not args_parsed.standard:
             if not Path(f'{args_parsed.database}.{db_extfn}').is_file():
                 p.error(f'Database index {args_parsed.database}.{db_extfn} not found.')
             if not Path(f'{args_parsed.database}.zip').is_file():
@@ -519,7 +519,7 @@ def parse_args(ver, args):
             # below, so two minimizers are a useful short-fragment safeguard.
             # Prebuilt GOTTCHA2 .mmi indexes retain k28/w24; allow one seed to
             # initiate DP for ~100-bp signatures.
-            seed_chain = '-n2' if args_parsed.fast else '-n1'
+            seed_chain = '-n1' if args_parsed.standard else '-n2'
             args_parsed.m2_options = f'{seed_chain} -m25 -s120 --no-long-join'
         else:
             args_parsed.m2_options = '-s120'
@@ -549,13 +549,11 @@ Usage:
 Commands:
     profile       Use GOTTCHA2 to profile metagenomic reads against a signature database
 
-    fast-profile  Faster version of profile that uses a more aggressive prefiltering strategy to speed up the read-mapping process
-
     extract       Extract reads of a specific taxon from profiled results
 
     sam2bam       Convert GOTTCHA2 SAM to sorted/indexed BAM
 
-    coverage-browser  Generate a coverage browser HTML from profiling results or a BAM
+    browser       Generate a coverage browser HTML from profiling results or a BAM
 
     download      Download the latest GOTTCHA2 database
 
@@ -564,7 +562,7 @@ Commands:
 Examples:
     gottcha2 profile -i reads.fastq -d database/db_prefix
 
-    gottcha2 fast-profile -i reads.fastq -d database/db_prefix
+    gottcha2 profile --standard -i reads.fastq -d database/db_prefix
 
     gottcha2 extract -d prefix.bam -d database/db_prefix -e 666
 
@@ -572,7 +570,7 @@ Examples:
 
     gottcha2 sam2bam -i prefix.sam -o prefix.bam
 
-    gottcha2 coverage-browser -r results/ -o sample.coverage.html
+    gottcha2 browser -r results/ -o sample.coverage.html
 
 For detailed help on a specific command:
     gottcha2 <command> --help
@@ -584,12 +582,14 @@ def cli(args=None):
     args = sys.argv[1:] if args is None else list(args)
     if len(args) < 1:
         usage()
-    elif args[0] in ("profile", "fast-profile", "extract"):
+    elif args[0] in ("profile", "extract"):
         profile.main(parse_args(__version__, args))
     elif args[0] == "download":
         download.main(args[1:])
     elif args[0] == "sam2bam":
         sam_to_bam.main(args[1:])
+    elif args[0] == "browser":
+        coverage_browser.main(args[1:])
     elif args[0] == "coverage-browser":
         coverage_browser.main(args[1:])
     elif args[0] == "version":

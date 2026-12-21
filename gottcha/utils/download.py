@@ -36,8 +36,8 @@ def parse_params(args):
 
     parser.add_argument('-u', '--url', required=False,
                     help='specify a URL to pull from (will override the default)')
-    parser.add_argument('-d', '--database', default='fast', choices=['standard', 'fast'],
-                    help='specify the type of database to download (standard or fast)')
+    parser.add_argument('-d', '--database', default='default', choices=['standard', 'default'],
+                    help='specify the type of database to download (standard or default)')
     parser.add_argument('--ca-bundle', required=False,
                     help='path to a PEM certificate bundle to use for HTTPS verification')
     parser.add_argument('--no-verify-ssl', action='store_true',
@@ -159,7 +159,7 @@ def download_db(argvs):
     if not argvs.url:
         if argvs.database == 'standard':
             download_url = GOTTCHA_DB_STD_LATEST
-        elif argvs.database == 'fast':
+        elif argvs.database == 'default':
             download_url = GOTTCHA_DB_FAST_LATEST
         else:
             sys.exit('Invalid database type specified. Please choose "standard" or "fast".')

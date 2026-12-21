@@ -15,10 +15,10 @@ demonstrates superior performance compared with other available tools.
 -------------------------------------------------------------------
 ## DEPENDENCIES
 
-GOTTCHA2 profiler is written in Python 3 and uses minimap2 to map reads to signature sequences. To run GOTTCHA2, install the following dependencies. A ready-to-use Conda environment file is provided at `environment.yml`.
+GOTTCHA2 profiler is written in Python 3, uses sylph to prefilter signature references, and uses minimap2 to map reads to signature sequences. To run GOTTCHA2, install the following dependencies. A ready-to-use Conda environment file is provided at `environment.yml`.
 
 - Python 3.9+
-- minimap2 2.17+
+- minimap2 2.27+
 - samtools
 - numpy
 - pandas
@@ -45,33 +45,35 @@ GOTTCHA2 profiler is written in Python 3 and uses minimap2 to map reads to signa
 
 2. Download GOTTCHA2 database bundle:
 
-        The default database is used for `gottcha2 fast-profile`:
+        The default (prefiltering) database is used by `gottcha2 profile`:
 
         `gottcha2 download`
 
         OR
 
-        The database for the standard mode `gottcha2 profile`:
+        The database for the standard mode `gottcha2 profile --standard`:
 
         `gottcha2 download -d standard`
 
 3. Run GOTTCHA2:
 
-        Fast-profiling mode:
-
-        `gottcha2 fast-profile -d /path/to/db/ -t 8 -i <FASTQ>`
-
-        OR
-
-        Regular mode:
+        Default mode (sylph prefiltering, then read mapping to the reduced reference):
 
         `gottcha2 profile -d /path/to/db/ -t 8 -i <FASTQ>`
 
+        OR
+
+        Standard mode (map reads to the full `.mmi` index):
+
+        `gottcha2 profile --standard -d /path/to/db/ -t 8 -i <FASTQ>`
+
 4. Generate a standalone coverage browser from the result directory:
 
-        `gottcha2 coverage-browser -r out -o sample.coverage.html -t 8`
+        `gottcha2 browser -r out -o sample.coverage.html -t 8`
 
-   For explicit BAM, reference FASTA, and full report inputs, see the
+   The browser is coverage-only unless a VCF is supplied or found; add
+   `--call-variants` to call haploid variants. For explicit BAM, reference
+   FASTA, and full report inputs, see the
    [coverage browser tutorial](docs/tutorial.md#coverage-browser).
 
 -------------------------------------------------------------------
