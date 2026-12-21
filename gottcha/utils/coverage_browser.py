@@ -1451,7 +1451,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
         <section class="toolbar">
             <div>
-                <label class="control-label">Genome</label>
+                <label class="control-label">Source Genome</label>
                 <p-select
                     v-model="selectedGenome"
                     :options="genomeOptions"
