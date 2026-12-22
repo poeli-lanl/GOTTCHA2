@@ -45,7 +45,7 @@ GOTTCHA2 profiler is written in Python 3, uses sylph to prefilter signature refe
 
 2. Download GOTTCHA2 database bundle:
 
-        The default (prefiltering) database is used by `gottcha2 profile`:
+        The default database is used by `gottcha2 profile`:
 
         `gottcha2 download`
 
