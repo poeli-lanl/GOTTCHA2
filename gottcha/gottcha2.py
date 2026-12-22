@@ -564,7 +564,7 @@ Examples:
 
     gottcha2 profile --standard -i reads.fastq -d database/db_prefix
 
-    gottcha2 extract -d prefix.bam -d database/db_prefix -e 666
+    gottcha2 extract -b prefix.bam -d database/db_prefix -e 666
 
     gottcha2 download -d fast
 

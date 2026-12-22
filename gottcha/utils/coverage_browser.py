@@ -1513,8 +1513,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             </div>
             <div class="metric-tile">
                 <div class="metric-label">Mean Depth</div>
-                <div class="metric-value">{{ currentSummary.meanDepth.toFixed(1) }}x</div>
-                <div class="metric-note">across fragments</div>
+                <div class="metric-value">{{ currentSummary.meanDepth === null ? 'N/A' : currentSummary.meanDepth.toFixed(1) + 'x' }}</div>
+                <div class="metric-note">across all signature bases</div>
             </div>
         </section>
         
@@ -1842,9 +1842,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
                         ? profileCoverage
                         : (totalBases ? (coveredBases / totalBases) * 100 : 0);
                     const coverageSource = profileCoverage !== null ? 'overall coverage' : 'weighted signatures';
-                    const meanDepth = fragmentCount
-                        ? fragments.reduce((sum, fragment) => sum + Number(fragment.meandepth || 0), 0) / fragmentCount
-                        : 0;
+                    const profileDepth = genome.profile?.DEPTH;
+                    const meanDepth = profileDepth === null || profileDepth === undefined || profileDepth === '' || !Number.isFinite(Number(profileDepth))
+                        ? null
+                        : Number(profileDepth);
 
                     return { fragmentCount, readCount, overallCoverage, coverageSource, meanDepth };
                 });
@@ -1984,22 +1985,48 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             if (!Number.isFinite(axisLength) || axisLength <= 0) {
                 const fragments = coverageData.filter(d => String(d.genome_taxid) === String(genome.taxid));
                 axisLength = usesGenomeXAxis()
-                    ? fragments.reduce((maximum, fragment) => Math.max(maximum, Number(fragment.end_position) || 0), 0)
+                    ? getSequenceOffsets(fragments).totalLength
                     : fragments.reduce((total, fragment) => {
                         return total + Math.max(0, Number(fragment.end_position) - Number(fragment.start_position) + 1);
                     }, 0);
+            } else if (usesGenomeXAxis()) {
+                const fragments = coverageData.filter(d => String(d.genome_taxid) === String(genome.taxid));
+                axisLength = Math.max(axisLength, getSequenceOffsets(fragments).totalLength);
             }
 
             return [0, Math.max(1, axisLength)];
         }
 
+        // Sequence lengths are not available, so each sequence of a multi-sequence genome is
+        // laid out end to end using its furthest signature end position as its length.
+        function getSequenceOffsets(fragments) {
+            const seqLengths = new Map();
+            fragments.forEach(fragment => {
+                const seqName = String(fragment.seq_name);
+                const end = Number(fragment.end_position) || 0;
+                seqLengths.set(seqName, Math.max(seqLengths.get(seqName) || 0, end));
+            });
+
+            const offsets = {};
+            let totalLength = 0;
+            [...seqLengths.keys()].sort((a, b) => a.localeCompare(b)).forEach(seqName => {
+                offsets[seqName] = totalLength;
+                totalLength += seqLengths.get(seqName);
+            });
+            return { offsets, totalLength };
+        }
+
         function getFragmentXStart(fragment) {
             // Coverage coordinates are 1-based and inclusive; use half-open plot bounds.
-            return usesGenomeXAxis() ? Math.max(0, Number(fragment.start_position) - 1) : Number(fragment.x_start);
+            return usesGenomeXAxis()
+                ? Number(fragment.genome_offset || 0) + Math.max(0, Number(fragment.start_position) - 1)
+                : Number(fragment.x_start);
         }
 
         function getFragmentXEnd(fragment) {
-            return usesGenomeXAxis() ? Number(fragment.end_position) : Number(fragment.x_end);
+            return usesGenomeXAxis()
+                ? Number(fragment.genome_offset || 0) + Number(fragment.end_position)
+                : Number(fragment.x_end);
         }
 
         function getFragmentPixelWidth(fragment) {
@@ -2194,7 +2221,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
                         fragment_end: fragmentEnd,
                         relative_position: markerPosition - fragmentStart + 1,
                         signature_x: signatureX,
-                        genome_x: markerPosition
+                        genome_x: Number(fragment.genome_offset || 0) + markerPosition
                     });
                 });
             });
@@ -2695,8 +2722,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             });
             
             // Calculate positions - concatenate fragments without gaps
+            const { offsets: seqOffsets } = getSequenceOffsets(genomeFragments);
             let position = 0;
             genomeFragments.forEach(fragment => {
+                fragment.genome_offset = seqOffsets[String(fragment.seq_name)] || 0;
                 fragment.x_start = position;
                 const fragmentLength = fragment.end_position - fragment.start_position + 1;
                 fragment.x_end = position + fragmentLength;
