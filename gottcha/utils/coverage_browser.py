@@ -1442,7 +1442,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             </div>
             <div class="header-meta">
                 <span class="chip"><i class="pi pi-database"></i><strong>{{ genomeOptions.length.toLocaleString() }}</strong> genomes</span>
-                <span class="chip"><i class="pi pi-file"></i><strong>{{ vcfFiles.length.toLocaleString() }}</strong> VCF sources</span>
+                <span class="chip" v-if="vcfFiles.length"><i class="pi pi-file"></i><strong>{{ vcfFiles.length.toLocaleString() }}</strong> VCF sources</span>
                 <button type="button" class="theme-toggle" @click="toggleTheme" :aria-pressed="isDark" :title="isDark ? 'Switch to light mode' : 'Switch to dark mode'">
                     <i class="pi" :class="isDark ? 'pi-sun' : 'pi-moon'"></i>{{ isDark ? 'Light' : 'Dark' }}
                 </button>
@@ -1451,7 +1451,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
         <section class="toolbar">
             <div>
-                <label class="control-label">Genome</label>
+                <label class="control-label">Source Genome</label>
                 <p-select
                     v-model="selectedGenome"
                     :options="genomeOptions"
@@ -1513,8 +1513,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             </div>
             <div class="metric-tile">
                 <div class="metric-label">Mean Depth</div>
-                <div class="metric-value">{{ currentSummary.meanDepth.toFixed(1) }}x</div>
-                <div class="metric-note">across fragments</div>
+                <div class="metric-value">{{ currentSummary.meanDepth === null ? 'N/A' : currentSummary.meanDepth.toFixed(1) + 'x' }}</div>
+                <div class="metric-note">across all signature bases</div>
             </div>
         </section>
         
@@ -1555,7 +1555,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             </div>
         </section>
 
-        <section class="panel" id="variant-card">
+        <section class="panel" id="variant-card" v-if="vcfFiles.length">
             <div class="panel-header">
                 <h2 class="panel-title">VCF Variants</h2>
                 <span id="variant-count-badge" class="variant-badge">0 variants</span>
@@ -1842,9 +1842,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
                         ? profileCoverage
                         : (totalBases ? (coveredBases / totalBases) * 100 : 0);
                     const coverageSource = profileCoverage !== null ? 'overall coverage' : 'weighted signatures';
-                    const meanDepth = fragmentCount
-                        ? fragments.reduce((sum, fragment) => sum + Number(fragment.meandepth || 0), 0) / fragmentCount
-                        : 0;
+                    const profileDepth = genome.profile?.DEPTH;
+                    const meanDepth = profileDepth === null || profileDepth === undefined || profileDepth === '' || !Number.isFinite(Number(profileDepth))
+                        ? null
+                        : Number(profileDepth);
 
                     return { fragmentCount, readCount, overallCoverage, coverageSource, meanDepth };
                 });
@@ -1984,22 +1985,48 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             if (!Number.isFinite(axisLength) || axisLength <= 0) {
                 const fragments = coverageData.filter(d => String(d.genome_taxid) === String(genome.taxid));
                 axisLength = usesGenomeXAxis()
-                    ? fragments.reduce((maximum, fragment) => Math.max(maximum, Number(fragment.end_position) || 0), 0)
+                    ? getSequenceOffsets(fragments).totalLength
                     : fragments.reduce((total, fragment) => {
                         return total + Math.max(0, Number(fragment.end_position) - Number(fragment.start_position) + 1);
                     }, 0);
+            } else if (usesGenomeXAxis()) {
+                const fragments = coverageData.filter(d => String(d.genome_taxid) === String(genome.taxid));
+                axisLength = Math.max(axisLength, getSequenceOffsets(fragments).totalLength);
             }
 
             return [0, Math.max(1, axisLength)];
         }
 
+        // Sequence lengths are not available, so each sequence of a multi-sequence genome is
+        // laid out end to end using its furthest signature end position as its length.
+        function getSequenceOffsets(fragments) {
+            const seqLengths = new Map();
+            fragments.forEach(fragment => {
+                const seqName = String(fragment.seq_name);
+                const end = Number(fragment.end_position) || 0;
+                seqLengths.set(seqName, Math.max(seqLengths.get(seqName) || 0, end));
+            });
+
+            const offsets = {};
+            let totalLength = 0;
+            [...seqLengths.keys()].sort((a, b) => a.localeCompare(b)).forEach(seqName => {
+                offsets[seqName] = totalLength;
+                totalLength += seqLengths.get(seqName);
+            });
+            return { offsets, totalLength };
+        }
+
         function getFragmentXStart(fragment) {
             // Coverage coordinates are 1-based and inclusive; use half-open plot bounds.
-            return usesGenomeXAxis() ? Math.max(0, Number(fragment.start_position) - 1) : Number(fragment.x_start);
+            return usesGenomeXAxis()
+                ? Number(fragment.genome_offset || 0) + Math.max(0, Number(fragment.start_position) - 1)
+                : Number(fragment.x_start);
         }
 
         function getFragmentXEnd(fragment) {
-            return usesGenomeXAxis() ? Number(fragment.end_position) : Number(fragment.x_end);
+            return usesGenomeXAxis()
+                ? Number(fragment.genome_offset || 0) + Number(fragment.end_position)
+                : Number(fragment.x_end);
         }
 
         function getFragmentPixelWidth(fragment) {
@@ -2194,7 +2221,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
                         fragment_end: fragmentEnd,
                         relative_position: markerPosition - fragmentStart + 1,
                         signature_x: signatureX,
-                        genome_x: markerPosition
+                        genome_x: Number(fragment.genome_offset || 0) + markerPosition
                     });
                 });
             });
@@ -2695,8 +2722,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             });
             
             // Calculate positions - concatenate fragments without gaps
+            const { offsets: seqOffsets } = getSequenceOffsets(genomeFragments);
             let position = 0;
             genomeFragments.forEach(fragment => {
+                fragment.genome_offset = seqOffsets[String(fragment.seq_name)] || 0;
                 fragment.x_start = position;
                 const fragmentLength = fragment.end_position - fragment.start_position + 1;
                 fragment.x_end = position + fragmentLength;
@@ -3981,7 +4010,7 @@ def main(argv=None):
     source = parser.add_mutually_exclusive_group()
     source.add_argument('-b', '--bam', help='Coordinate-sorted GOTTCHA2 BAM; generate coverage automatically')
     source.add_argument('-c', '--coverage', help='Existing samtools coverage TSV (skip coverage generation)')
-    parser.add_argument('--reference', help='Signature reference FASTA (plain, gzip, or BGZF); enables haploid variant calling')
+    parser.add_argument('--reference', help='Signature reference FASTA (plain, gzip, or BGZF) used with --call-variants')
     parser.add_argument('-f', '--full',
                        help='Path to the full taxonomy profiling TSV with required columns')
     parser.add_argument('-o', '--output',
@@ -3994,7 +4023,9 @@ def main(argv=None):
     variants = parser.add_mutually_exclusive_group()
     variants.add_argument('--vcf', action='append', nargs='+', default=[],
                        help='Path(s) to bgzip/gzip-compressed .vcf.gz files. May be used more than once. Each VCF must have a matching .tbi index.')
-    variants.add_argument('--no-variants', action='store_true', help='Generate coverage only, skipping VCF discovery and variant calling')
+    variants.add_argument('--call-variants', action='store_true',
+                       help='Call haploid variants from the BAM and signature reference when no VCF is provided '
+                            '(default: coverage only unless a VCF is supplied or discovered)')
     parser.add_argument('--nodes', help='Path to the nodes TSV file')
     parser.add_argument('--edges', help='Path to the edges TSV file')
     parser.add_argument('--min-depth', type=int, default=5,
@@ -4053,13 +4084,13 @@ def main(argv=None):
         inputs = resolve_inputs(
             results=args.result_dir, prefix=args.prefix, bam=args.bam, coverage=args.coverage,
             full=args.full, reference=args.reference, vcfs=_flatten_vcf_args(args.vcf),
-            output=args.output, no_variants=args.no_variants, node_file=args.nodes, edge_file=args.edges,
+            output=args.output, call_variants=args.call_variants, node_file=args.nodes, edge_file=args.edges,
             g2_archive=g2_archive
         )
 
         _validate_vcf_inputs([str(path) for path in inputs.vcfs])
         inputs.output.parent.mkdir(parents=True, exist_ok=True)
-        if not args.no_variants and not inputs.vcfs and inputs.reference is None:
+        if args.call_variants and not inputs.vcfs and inputs.reference is None:
             logging.warning('No reference FASTA or VCF found; generating coverage-only HTML.')
 
         # Determine the temporary working directory for intermediate files.
@@ -4071,7 +4102,7 @@ def main(argv=None):
             tmp = inputs.output.parent
 
         logging.info("Preparing inputs for coverage analysis...")
-        coverage, vcfs, node_file, edge_file = prepare_inputs(inputs, tmp, threads=args.threads, no_variants=args.no_variants)
+        coverage, vcfs, node_file, edge_file = prepare_inputs(inputs, tmp, threads=args.threads, call_variants=args.call_variants)
         logging.info(f"Inputs prepared: coverage={coverage}, vcfs={vcfs}, node_file={node_file}, edge_file={edge_file}")
         temporary_html = Path(tmp) / 'coverage.html'
         _render_report(

@@ -39,7 +39,7 @@ def _sample_prefix(bam):
 
 def resolve_inputs(*, results=None, prefix=None, bam=None, coverage=None,
                    full=None, reference=None, vcfs=(), output=None,
-                   no_variants=False, node_file=None, edge_file=None, g2_archive=None):
+                   call_variants=False, node_file=None, edge_file=None, g2_archive=None):
     """Match files by sample prefix; never choose arbitrarily among samples."""
     directory = Path(results).expanduser().resolve() if results else None
     if directory is not None and not directory.is_dir():
@@ -86,12 +86,13 @@ def resolve_inputs(*, results=None, prefix=None, bam=None, coverage=None,
             full = _input_file(directory / f"{prefix}.full.tsv", "Full taxonomy")
             logging.debug(f"Using full taxonomy candidate: {full}")
         
-        if not no_variants:
-            if not vcfs and bam is not None:
-                candidate = directory / f"{bam.stem}.vcf.gz"
-                if candidate.is_file():
-                    vcfs = [candidate]
-                logging.debug(f"Using VCF candidate: {vcfs}")
+        if not vcfs and bam is not None:
+            candidate = directory / f"{bam.stem}.vcf.gz"
+            if candidate.is_file():
+                vcfs = [candidate]
+            logging.debug(f"Using VCF candidate: {vcfs}")
+
+        if call_variants:
             if reference is None and not vcfs:
                 logging.info("No VCFs found; attempting to locate reference.")
                 # Prefer an already prepared reference over the original gzip.
@@ -164,7 +165,11 @@ def resolve_inputs(*, results=None, prefix=None, bam=None, coverage=None,
         raise ValueError("Provide --results, --bam, or an existing --coverage file")
     if full is None:
         raise ValueError("--full is required when not using --results")
-    if reference is not None and bam is None and not vcfs and not no_variants:
+    if not call_variants:
+        if reference is not None and not vcfs:
+            logging.warning('--reference is ignored without --call-variants; generating coverage-only HTML.')
+        reference = None
+    if reference is not None and bam is None and not vcfs:
         raise ValueError("--reference requires --bam to call variants")
 
     if output:
@@ -180,7 +185,7 @@ def resolve_inputs(*, results=None, prefix=None, bam=None, coverage=None,
     if output in [full, bam, coverage, reference, *vcfs]:
         raise ValueError("Output HTML must not overwrite an input file")
 
-    return BrowserInputs(full, output, bam, coverage, reference, [] if no_variants else vcfs, node_file, edge_file)
+    return BrowserInputs(full, output, bam, coverage, reference, vcfs, node_file, edge_file)
 
 
 def _prepare_reference(reference, destination):
@@ -193,7 +198,7 @@ def _prepare_reference(reference, destination):
     pysam.faidx(str(destination))
 
 
-def prepare_inputs(inputs, workdir, *, threads=1, no_variants=False):
+def prepare_inputs(inputs, workdir, *, threads=1, call_variants=False):
     """Run bundled samtools/bcftools with the same filters as the shell workflow.
 
     Large intermediates stay on disk in the caller's temporary directory.
@@ -218,9 +223,7 @@ def prepare_inputs(inputs, workdir, *, threads=1, no_variants=False):
         node_file = inputs.node_file
         edge_file = inputs.edge_file
 
-    if no_variants:
-        return coverage, [], node_file, edge_file
-    if vcfs or inputs.reference is None:
+    if vcfs or not call_variants or inputs.reference is None:
         return coverage, vcfs, node_file, edge_file
 
     # Prepare a reference FASTA for variant calling, if not already provided.
